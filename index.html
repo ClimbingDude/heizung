@@ -5,13 +5,13 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Heizung"><meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#191816" media="(prefers-color-scheme:dark)">
 <title>Heizung</title><link rel="apple-touch-icon" href="icon.png"><link rel="icon" href="icon.png"><link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css"></head><body><main id="login" hidden><h1>Heizung</h1><p>Melde dich mit deinem LHZ-Konto an. Das brauchst du nur einmal pro Gerät.</p>
+<link rel="stylesheet" href="style.css?v=2"></head><body><main id="login" hidden><h1>Heizung</h1><p>Melde dich mit deinem LHZ-Konto an. Das brauchst du nur einmal pro Gerät.</p>
 <form id="lf" class="k"><label>E-Mail<input id="lm" type="email" autocomplete="username" required></label>
 <label>Passwort<input id="lp" type="password" autocomplete="current-password" required></label>
 <p id="le" role="alert"></p><button class="voll">Anmelden</button></form>
 <p class="i">Dein Passwort geht nur an den LHZ-Server und wird nicht gespeichert.</p></main>
 <main id="app" hidden>
-<header><h1>Heizung</h1><button id="alle">Alle auf Auto</button></header>
+<header><h1>Heizung</h1><div class="kopf"><button id="aus">Alle aus</button><button id="alle">Alle auf Auto</button></div></header>
 <p id="msg" role="status"></p><div id="g"></div><button id="raus">Abmelden</button></main>
 <dialog id="d" aria-labelledby="dn"><h2 id="dn"></h2>
 <div id="st"></div><div id="jetzt">Stufe antippen, dann über die Stunden wischen.</div>
@@ -19,4 +19,4 @@
 <div class="a"><button id="kw">Montag auf Mo–Fr</button><button id="ka">Montag auf alle Tage</button></div>
 <p id="dm" role="status"></p>
 <div class="a"><button id="ab">Abbrechen</button><button id="sp">Speichern</button></div></dialog>
-<script src="lhz.js"></script><script src="app.js"></script></body></html>
+<script src="lhz.js?v=2"></script><script src="app.js?v=2"></script></body></html>

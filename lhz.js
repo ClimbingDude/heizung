@@ -46,7 +46,7 @@ const LHZ=(()=>{
     for(let i=0;i<5;i++){const x=await programm(n);if(gleich(x.prog,prog)&&x.temps.join()===temps.join())return{ok:true};await warte(1500)}return{ok:false}}
   async function route(u,o){const[,,was,id]=u.split('/'),d=o?.body?JSON.parse(o.body):null,l=await liste(),n=l[id];
     if(was==='stand')return stand();
-    if(was==='alle-auto'){const e=Object.values(l),r=await Promise.allSettled(e.map(x=>stellen(x,{modus:'auto'}))),f=e.filter((_,i)=>r[i].status==='rejected').map(x=>x.name);return{ok:!f.length,fehler:f}}
+    if(was==='alle'){if(!['auto','off'].includes(d?.modus))throw new Error('Modus');const e=Object.values(l),r=await Promise.allSettled(e.map(x=>stellen(x,{modus:d.modus}))),f=e.filter((_,i)=>r[i].status==='rejected').map(x=>x.name);return{ok:!f.length,fehler:f}}
     if(!n)throw new Error('Heizung fehlt');
     if(was==='heizung'){await stellen(n,d);return{ok:true}}
     if(was==='programm')return d?speichern(id,n,d):programm(n);

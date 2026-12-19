@@ -26,7 +26,9 @@ async function sende(u,d){offen++;try{const r=await post(u,d);msg.textContent=r.
 function temp(h,d){h.soll=Math.min(30,Math.max(5,h.soll+d));if(h.modus==='auto')h.modus='modified_auto';zeig();clearTimeout(timer[h.id]);
   timer[h.id]=setTimeout(()=>{delete timer[h.id];sende('/api/heizung/'+h.id,{soll:h.soll})},800)}
 function modus(h,w){clearTimeout(timer[h.id]);delete timer[h.id];h.modus=w;zeig();sende('/api/heizung/'+h.id,w==='manual'?{modus:w,soll:h.soll}:{modus:w})}
-alle.onclick=async()=>{for(const i in timer)clearTimeout(timer[i]);timer={};alle.disabled=true;await sende('/api/alle-auto');alle.disabled=false};
+async function alleAuf(modus){for(const i in timer)clearTimeout(timer[i]);timer={};alle.disabled=$('aus').disabled=true;await sende('/api/alle',{modus});alle.disabled=$('aus').disabled=false}
+alle.onclick=()=>alleAuf('auto');
+document.getElementById('aus').onclick=()=>{if(confirm('Wirklich alle Heizungen ausschalten? Sie heizen dann nicht mehr, auch nicht nach Programm.'))alleAuf('off')};
 async function lade(){if(offen||Object.keys(timer).length)return;
   try{const r=await lokal('/api/stand');if(!r.ok)throw 0;const d=await r.json();if(offen||Object.keys(timer).length)return;H=d;zeig();if(msg.dataset.v){msg.textContent='';delete msg.dataset.v}}
   catch{msg.textContent='Keine Verbindung zu LHZ.';msg.dataset.v=1}}
