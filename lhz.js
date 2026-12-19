@@ -21,7 +21,7 @@ const LHZ=(()=>{
   async function ruf(pfad,daten){
     try{let t=await schluessel();
       for(let i=0;;i++){
-        const r=await fetch(API+'/api/v2/'+pfad,{method:daten?'POST':'GET',headers:{...APP,authorization:'Bearer '+t,'Content-Type':'application/json'},body:daten&&JSON.stringify(daten),signal:AbortSignal.timeout(20000)});
+        const r=await fetch(API+'/api/v2/'+pfad,{method:daten?'POST':'GET',headers:{...APP,authorization:'Bearer '+t,'Content-Type':'application/json'},body:daten&&JSON.stringify(daten),cache:'no-store',signal:AbortSignal.timeout(20000)});
         if(r.status===401&&!i){t=await schluessel(t);continue}
         if(r.status===401)throw new Abgemeldet();
         if(!r.ok)throw new Error('LHZ '+r.status);
@@ -43,7 +43,7 @@ const LHZ=(()=>{
     localStorage.setItem('heizung-sicherung-'+id,JSON.stringify({zeit:new Date().toISOString(),...alt}));
     if(temps.join()!==alt.temps.join())await ruf(n.pfad+'status',{...Object.fromEntries(STUFEN.map((k,i)=>[k,temps[i].toFixed(1)])),units:'C'});
     if(!gleich(prog,alt.prog))await ruf(n.pfad+'prog',{prog});
-    for(let i=0;i<5;i++){const x=await programm(n);if(gleich(x.prog,prog)&&x.temps.join()===temps.join())return{ok:true};await warte(1500)}return{ok:false}}
+    for(let i=0;i<10;i++){const x=await programm(n);if(gleich(x.prog,prog)&&x.temps.join()===temps.join())return{ok:true};await warte(1500)}return{ok:false}}
   async function route(u,o){const[,,was,id]=u.split('/'),d=o?.body?JSON.parse(o.body):null,l=await liste(),n=l[id];
     if(was==='stand')return stand();
     if(was==='alle'){if(!['auto','off'].includes(d?.modus))throw new Error('Modus');const e=Object.values(l),r=await Promise.allSettled(e.map(x=>stellen(x,{modus:d.modus}))),f=e.filter((_,i)=>r[i].status==='rejected').map(x=>x.name);return{ok:!f.length,fehler:f}}

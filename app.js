@@ -18,20 +18,31 @@ function zeig(){
     for(const[w,t]of[['auto','Auto'],['manual','Manuell'],['off','Aus']]){
       const b=el('button','',t);b.dataset.f=h.id+w;b.ariaPressed=String(h.modus===w||(w==='auto'&&h.modus==='modified_auto'));b.onclick=()=>modus(h,w);m.append(b)}
     const pb=el('button','p','Wochenprogramm');pb.dataset.f=h.id+'p';pb.onclick=()=>oeffne(h);
-    k.append(s,el('div','n',h.modus==='modified_auto'?'Gilt bis zum nächsten Programmpunkt':''),m,pb);return k}));
+    k.append(s,el('div','n',h.wartet?'Wird übernommen …':h.modus==='modified_auto'?'Gilt bis zum nächsten Programmpunkt':''),m,pb);return k}));
   if(fk)document.querySelector(`[data-f="${CSS.escape(fk)}"]`)?.focus();
 }
-async function sende(u,d){offen++;try{const r=await post(u,d);msg.textContent=r.ok?'':'Nicht geklappt bei: '+r.fehler.join(', ')}
-  catch{msg.textContent='Hat nicht geklappt. Bitte nochmal versuchen.'}finally{offen--;setTimeout(lade,1500)}}
+// LHZ meldet nach einer Änderung noch einige Sekunden den alten Stand.
+// Bis der neue bestätigt ist, zeigen wir den Wunsch und fragen öfter nach.
+const WARTEN=60000;let wunsch={},nachfrage=null;
+const passt=(w,h)=>(w.modus==null||h.modus===w.modus)&&(w.soll==null||h.soll===w.soll);
+function merke(h,d){const w={...d,zeige:h.modus,bis:Date.now()+WARTEN};wunsch[h.id]=w;return()=>{if(wunsch[h.id]===w)delete wunsch[h.id]}}
+function abgleich(d){const nein=[];for(const h of d){const w=wunsch[h.id];if(!w)continue;
+    if(h.ok&&passt(w,h)){delete wunsch[h.id];continue}
+    if(Date.now()>w.bis){delete wunsch[h.id];nein.push(h.name);continue}
+    if(h.ok){h.modus=w.zeige;if(w.soll!=null)h.soll=w.soll;h.wartet=true}}
+  if(nein.length)msg.textContent='Nicht bestätigt: '+nein.join(', ')+'. Bitte am Heizkörper nachschauen.'}
+function plane(){clearTimeout(nachfrage);if(Object.keys(wunsch).length)nachfrage=setTimeout(lade,3000)}
+async function sende(u,d,weg=()=>{}){offen++;try{const r=await post(u,d);msg.textContent=r.ok?'':'Nicht geklappt bei: '+r.fehler.join(', ');if(!r.ok)weg(r.fehler)}
+  catch{weg();msg.textContent='Hat nicht geklappt. Bitte nochmal versuchen.'}finally{offen--;clearTimeout(nachfrage);nachfrage=setTimeout(lade,1500)}}
 function temp(h,d){h.soll=Math.min(30,Math.max(5,h.soll+d));if(h.modus==='auto')h.modus='modified_auto';zeig();clearTimeout(timer[h.id]);
-  timer[h.id]=setTimeout(()=>{delete timer[h.id];sende('/api/heizung/'+h.id,{soll:h.soll})},800)}
-function modus(h,w){clearTimeout(timer[h.id]);delete timer[h.id];h.modus=w;zeig();sende('/api/heizung/'+h.id,w==='manual'?{modus:w,soll:h.soll}:{modus:w})}
-async function alleAuf(modus){for(const i in timer)clearTimeout(timer[i]);timer={};alle.disabled=$('aus').disabled=true;await sende('/api/alle',{modus});alle.disabled=$('aus').disabled=false}
+  timer[h.id]=setTimeout(()=>{delete timer[h.id];h.wartet=true;const weg=merke(h,{soll:h.soll});zeig();sende('/api/heizung/'+h.id,{soll:h.soll},weg)},800)}
+function modus(h,w){clearTimeout(timer[h.id]);delete timer[h.id];h.modus=w;h.wartet=true;const d=w==='manual'?{modus:w,soll:h.soll}:{modus:w},weg=merke(h,d);zeig();sende('/api/heizung/'+h.id,d,weg)}
+async function alleAuf(modus){for(const i in timer)clearTimeout(timer[i]);timer={};alle.disabled=$('aus').disabled=true;const l=H.filter(h=>h.modus!=null).map(h=>{h.modus=modus;h.wartet=true;return[h.name,merke(h,{modus})]});zeig();await sende('/api/alle',{modus},f=>l.forEach(([n,weg])=>{if(!f||f.includes(n))weg()}));alle.disabled=$('aus').disabled=false}
 alle.onclick=()=>alleAuf('auto');
 document.getElementById('aus').onclick=()=>{if(confirm('Wirklich alle Heizungen ausschalten? Sie heizen dann nicht mehr, auch nicht nach Programm.'))alleAuf('off')};
 async function lade(){if(offen||Object.keys(timer).length)return;
-  try{const r=await lokal('/api/stand');if(!r.ok)throw 0;const d=await r.json();if(offen||Object.keys(timer).length)return;H=d;zeig();if(msg.dataset.v){msg.textContent='';delete msg.dataset.v}}
-  catch{msg.textContent='Keine Verbindung zu LHZ.';msg.dataset.v=1}}
+  try{const r=await lokal('/api/stand');if(!r.ok)throw 0;const d=await r.json();if(offen||Object.keys(timer).length)return;abgleich(d);H=d;zeig();plane();if(msg.dataset.v){msg.textContent='';delete msg.dataset.v}}
+  catch{msg.textContent='Keine Verbindung zu LHZ.';msg.dataset.v=1;plane()}}
 const $=i=>document.getElementById(i),D=$('d'),ST=['Frost','Nacht','Komfort'],TG=[['1','Mo'],['2','Di'],['3','Mi'],['4','Do'],['5','Fr'],['6','Sa'],['0','So']];
 let P=null,stufe=2,malt=null,busy=false;
 const uhr=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
@@ -58,7 +69,7 @@ $('sp').onclick=async()=>{busy=true;for(const b of D.querySelectorAll('button'))
   try{ok=(await post('/api/programm/'+P.id,{prog:P.prog,temps:P.temps})).ok;$('dm').textContent=ok?'':'Gesendet, aber die Heizung hat es noch nicht bestätigt. Bitte gleich nochmal öffnen und prüfen.'}
   catch{$('dm').textContent='Hat nicht geklappt. Bitte nochmal versuchen.'}
   busy=false;for(const b of D.querySelectorAll('button'))b.disabled=false;stufen();if(ok){D.close();msg.textContent='Programm gespeichert: '+P.name;setTimeout(()=>msg.textContent='',5000)}lade()};
-function zeigeLogin(){for(const i in timer)clearTimeout(timer[i]);timer={};if(D.open)D.close();H=[];g.replaceChildren();$('app').hidden=true;$('login').hidden=false}
+function zeigeLogin(){wunsch={};clearTimeout(nachfrage);for(const i in timer)clearTimeout(timer[i]);timer={};if(D.open)D.close();H=[];g.replaceChildren();$('app').hidden=true;$('login').hidden=false}
 function zeigeApp(){$('login').hidden=true;$('app').hidden=false;lade()}
 $('lf').onsubmit=async e=>{e.preventDefault();const b=$('lf').querySelector('button');b.disabled=true;$('le').textContent='';
   try{await LHZ.anmelden($('lm').value.trim(),$('lp').value);$('lp').value='';zeigeApp()}
