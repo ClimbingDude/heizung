@@ -18,10 +18,10 @@ const LHZ=(()=>{
   const schluessel=alt=>laeuft??=sperre(async()=>{const s=lies();if(!s)throw new Abgemeldet();
     if(s.a!==alt&&s.bis>Date.now()+60000)return s.a;return holen({grant_type:'refresh_token',refresh_token:s.r})}).finally(()=>laeuft=null);
   function abmelden(){liveAus();localStorage.removeItem(ORT);nodes=null}
-  async function ruf(pfad,daten,extra){
+  async function ruf(pfad,daten){
     try{let t=await schluessel();
       for(let i=0;;i++){
-        const r=await fetch(API+'/api/v2/'+pfad,{method:daten?'POST':'GET',headers:{...APP,authorization:'Bearer '+t,'Content-Type':'application/json'},body:daten&&JSON.stringify(daten),cache:'no-store',...extra,signal:AbortSignal.timeout(20000)});
+        const r=await fetch(API+'/api/v2/'+pfad,{method:daten?'POST':'GET',headers:{...APP,authorization:'Bearer '+t,'Content-Type':'application/json'},body:daten&&JSON.stringify(daten),cache:'no-store',signal:AbortSignal.timeout(20000)});
         if(r.status===401&&!i){t=await schluessel(t);continue}
         if(r.status===401)throw new Abgemeldet();
         if(!r.ok)throw new Error('LHZ '+r.status);
@@ -37,15 +37,6 @@ const LHZ=(()=>{
     catch(e){if(e instanceof Abgemeldet)throw e;return{id,name:n.name,ok:false}}}
   const stand=async()=>Promise.all(Object.entries(await liste()).map(([id,n])=>eine(id,n)));
   const stellen=(n,{modus,soll})=>ruf(n.pfad+'status',{...(modus&&{mode:modus}),...(soll!=null&&{stemp:soll.toFixed(1),units:'C'})});
-  // Weckt kurz das Licht am Heizkörper. Der Befehl ist zum Finden gedacht (blinkt, zeigt die Nummer), darum sofort wieder aus.
-  // Reine Anzeige, Fehler stören hier nicht.
-  const blinkt=new Map();
-  async function blinkAus(n){clearTimeout(blinkt.get(n));if(!blinkt.delete(n))return;
-    for(let i=0;i<3;i++)try{return await ruf(n.pfad+'select',{select:false},{keepalive:true})}catch(e){if(e instanceof Abgemeldet)return;await warte(1000)}}
-  async function blink(n){clearTimeout(blinkt.get(n));blinkt.set(n,0);
-    try{await ruf(n.pfad+'select',{select:true})}catch{}
-    if(blinkt.has(n)){clearTimeout(blinkt.get(n));blinkt.set(n,setTimeout(()=>blinkAus(n),0))}else ruf(n.pfad+'select',{select:false},{keepalive:true}).catch(()=>{})}
-  const blinkStopp=()=>{for(const n of[...blinkt.keys()])blinkAus(n)};
   const progOk=p=>p&&Object.keys(p).sort().join()===TAGE.join()&&TAGE.every(t=>Array.isArray(p[t])&&p[t].length===p[0].length&&[24,48].includes(p[t].length)&&p[t].every(v=>v===0||v===1||v===2));
   async function programm(n){const[p,s]=await Promise.all([ruf(n.pfad+'prog'),status(n)]),prog=n.progLive??p.prog??p;if(!progOk(prog))throw new Error('Programmformat');return{name:n.name,prog:structuredClone(prog),temps:STUFEN.map(k=>+s[k])}}
   const gleich=(a,b)=>TAGE.every(t=>a[t].join()===b[t].join());
@@ -76,11 +67,11 @@ const LHZ=(()=>{
     catch(e){if(!(e instanceof Abgemeldet))nochmal()}}
   async function route(u,o){const[,,was,id]=u.split('/'),d=o?.body?JSON.parse(o.body):null,l=await liste(),n=l[id];
     if(was==='stand')return stand();
-    if(was==='alle'){if(!['auto','off'].includes(d?.modus))throw new Error('Modus');const e=Object.values(l),r=await Promise.allSettled(e.map(x=>stellen(x,{modus:d.modus}))),f=e.filter((_,i)=>r[i].status==='rejected').map(x=>x.name);e.forEach((x,i)=>{if(r[i].status==='fulfilled')blink(x)});return{ok:!f.length,fehler:f}}
+    if(was==='alle'){if(!['auto','off'].includes(d?.modus))throw new Error('Modus');const e=Object.values(l),r=await Promise.allSettled(e.map(x=>stellen(x,{modus:d.modus}))),f=e.filter((_,i)=>r[i].status==='rejected').map(x=>x.name);return{ok:!f.length,fehler:f}}
     if(!n)throw new Error('Heizung fehlt');
-    if(was==='heizung'){await stellen(n,d);if(d.modus)blink(n);return{ok:true}}
+    if(was==='heizung'){await stellen(n,d);return{ok:true}}
     if(was==='programm')return d?speichern(id,n,d):programm(n);
     throw new Error(was)}
-  return{Abgemeldet,abmelden,live,liveAus,blinkStopp,angemeldet:()=>!!lies(),anmelden:(u,p)=>{nodes=null;return holen({grant_type:'password',username:u,password:p})},route}
+  return{Abgemeldet,abmelden,live,liveAus,angemeldet:()=>!!lies(),anmelden:(u,p)=>{nodes=null;return holen({grant_type:'password',username:u,password:p})},route}
 })();
 const lokal=async(u,o)=>{const x=await LHZ.route(u,o);return{ok:true,json:async()=>x}};
