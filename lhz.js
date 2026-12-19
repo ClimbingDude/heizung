@@ -17,7 +17,7 @@ const LHZ=(()=>{
   // Immer nur eine Erneuerung gleichzeitig, sonst macht LHZ den Schlüssel ungültig
   const schluessel=alt=>laeuft??=sperre(async()=>{const s=lies();if(!s)throw new Abgemeldet();
     if(s.a!==alt&&s.bis>Date.now()+60000)return s.a;return holen({grant_type:'refresh_token',refresh_token:s.r})}).finally(()=>laeuft=null);
-  function abmelden(){localStorage.removeItem(ORT);nodes=null}
+  function abmelden(){liveAus();localStorage.removeItem(ORT);nodes=null}
   async function ruf(pfad,daten){
     try{let t=await schluessel();
       for(let i=0;;i++){
@@ -30,12 +30,15 @@ const LHZ=(()=>{
   async function liste(){if(nodes)return nodes;const n={},d=await ruf('devs');
     for(const b of[...(d.devs??[]),...(d.invited_to??[])])for(const x of(await ruf(`devs/${b.dev_id}/mgr/nodes`)).nodes??[])if(x.type==='htr')n[b.dev_id+'-'+x.addr]={name:x.name||'Ohne Name',pfad:`devs/${b.dev_id}/htr/${x.addr}/`};
     return nodes=n}
-  async function eine(id,n){try{const s=await ruf(n.pfad+'status');return{id,name:n.name,ok:(s.sync_status??'ok')==='ok',modus:s.mode,soll:+s.stemp,ist:+s.mtemp,heizt:!!s.active}}
+  const form=(id,n,s)=>({id,name:n.name,ok:(s.sync_status??'ok')==='ok',modus:s.mode,soll:+s.stemp,ist:+s.mtemp,heizt:!!s.active});
+  // Was in dieser Live-Verbindung gemeldet wurde, hat Vorrang vor einer Nachfrage
+  async function status(n){if(n.live)return n.roh;const s=await ruf(n.pfad+'status');return n.live?n.roh:n.roh=s}
+  async function eine(id,n){try{return form(id,n,await status(n))}
     catch(e){if(e instanceof Abgemeldet)throw e;return{id,name:n.name,ok:false}}}
   const stand=async()=>Promise.all(Object.entries(await liste()).map(([id,n])=>eine(id,n)));
   const stellen=(n,{modus,soll})=>ruf(n.pfad+'status',{...(modus&&{mode:modus}),...(soll!=null&&{stemp:soll.toFixed(1),units:'C'})});
   const progOk=p=>p&&Object.keys(p).sort().join()===TAGE.join()&&TAGE.every(t=>Array.isArray(p[t])&&p[t].length===p[0].length&&[24,48].includes(p[t].length)&&p[t].every(v=>v===0||v===1||v===2));
-  async function programm(n){const[p,s]=await Promise.all([ruf(n.pfad+'prog'),ruf(n.pfad+'status')]),prog=p.prog??p;if(!progOk(prog))throw new Error('Programmformat');return{name:n.name,prog,temps:STUFEN.map(k=>+s[k])}}
+  async function programm(n){const[p,s]=await Promise.all([ruf(n.pfad+'prog'),status(n)]),prog=n.progLive??p.prog??p;if(!progOk(prog))throw new Error('Programmformat');return{name:n.name,prog:structuredClone(prog),temps:STUFEN.map(k=>+s[k])}}
   const gleich=(a,b)=>TAGE.every(t=>a[t].join()===b[t].join());
   async function speichern(id,n,{prog,temps}){
     const alt=await programm(n);if(!progOk(prog)||prog[0].length!==alt.prog[0].length)throw new Error('Programmformat');
@@ -44,6 +47,24 @@ const LHZ=(()=>{
     if(temps.join()!==alt.temps.join())await ruf(n.pfad+'status',{...Object.fromEntries(STUFEN.map((k,i)=>[k,temps[i].toFixed(1)])),units:'C'});
     if(!gleich(prog,alt.prog))await ruf(n.pfad+'prog',{prog});
     for(let i=0;i<10;i++){const x=await programm(n);if(gleich(x.prog,prog)&&x.temps.join()===temps.join())return{ok:true};await warte(1500)}return{ok:false}}
+  // Live-Verbindung wie in der LHZ-App. Ohne sie liefert der Server nur alte Werte.
+  let ws=null,lauf=0,pause=1000;
+  function liveAus(){lauf++;for(const n of Object.values(nodes??{})){n.live=false;n.progLive=null}ws?.close();ws=null}
+  async function live(neu,alles){if(ws)return;const ich=++lauf;let w;
+    const nochmal=()=>{if(ich!==lauf)return;ws=null;const p=pause;pause=Math.min(30000,pause*2);setTimeout(()=>{if(ich===lauf)live(neu,alles)},p)};
+    try{const l=await liste(),t=await schluessel();if(ich!==lauf)return;
+      for(const n of Object.values(l)){n.live=false;n.progLive=null}
+      const uid=JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).userId;
+      w=ws=new WebSocket(`${API.replace('https','wss')}/api/v2/ws_user?token=${encodeURIComponent(t)}&user_id=${encodeURIComponent(uid)}`);
+      const abbild=()=>w.readyState===1&&w.send('{"event":"all_data"}');
+      w.onopen=abbild;w.onclose=nochmal;
+      w.onmessage=e=>{if(ich!==lauf)return;let j;try{j=JSON.parse(e.data)}catch{return}
+        if(j.event==='all_data'){pause=1000;setTimeout(()=>{if(ich===lauf)alles()},1500)}
+        else if(j.event==='should_sync')setTimeout(abbild,1000);
+        else if(j.event==='update'){const m=/^\/htr\/(\d+)\/(status|prog)$/.exec(j.data?.path),id=m&&j.devid+'-'+m[1],n=l[id];
+          if(n&&m[2]==='prog'){if(progOk(j.data.body?.prog))n.progLive=j.data.body.prog}
+          else if(n&&j.data.body){n.roh={...n.roh,...j.data.body};if(n.roh.mode!=null&&n.roh.stemp!=null&&n.roh.mtemp!=null){n.live=true;neu(form(id,n,n.roh))}}}}}
+    catch(e){if(!(e instanceof Abgemeldet))nochmal()}}
   async function route(u,o){const[,,was,id]=u.split('/'),d=o?.body?JSON.parse(o.body):null,l=await liste(),n=l[id];
     if(was==='stand')return stand();
     if(was==='alle'){if(!['auto','off'].includes(d?.modus))throw new Error('Modus');const e=Object.values(l),r=await Promise.allSettled(e.map(x=>stellen(x,{modus:d.modus}))),f=e.filter((_,i)=>r[i].status==='rejected').map(x=>x.name);return{ok:!f.length,fehler:f}}
@@ -51,6 +72,6 @@ const LHZ=(()=>{
     if(was==='heizung'){await stellen(n,d);return{ok:true}}
     if(was==='programm')return d?speichern(id,n,d):programm(n);
     throw new Error(was)}
-  return{Abgemeldet,abmelden,angemeldet:()=>!!lies(),anmelden:(u,p)=>{nodes=null;return holen({grant_type:'password',username:u,password:p})},route}
+  return{Abgemeldet,abmelden,live,liveAus,angemeldet:()=>!!lies(),anmelden:(u,p)=>{nodes=null;return holen({grant_type:'password',username:u,password:p})},route}
 })();
 const lokal=async(u,o)=>{const x=await LHZ.route(u,o);return{ok:true,json:async()=>x}};

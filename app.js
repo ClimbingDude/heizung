@@ -69,14 +69,16 @@ $('sp').onclick=async()=>{busy=true;for(const b of D.querySelectorAll('button'))
   try{ok=(await post('/api/programm/'+P.id,{prog:P.prog,temps:P.temps})).ok;$('dm').textContent=ok?'':'Gesendet, aber die Heizung hat es noch nicht bestätigt. Bitte gleich nochmal öffnen und prüfen.'}
   catch{$('dm').textContent='Hat nicht geklappt. Bitte nochmal versuchen.'}
   busy=false;for(const b of D.querySelectorAll('button'))b.disabled=false;stufen();if(ok){D.close();msg.textContent='Programm gespeichert: '+P.name;setTimeout(()=>msg.textContent='',5000)}lade()};
+function frisch(h){const i=H.findIndex(x=>x.id===h.id);if(i<0||offen||timer[h.id])return;abgleich([h]);H[i]=h;zeig();plane()}
+const horch=()=>LHZ.live(frisch,lade);
 function zeigeLogin(){wunsch={};clearTimeout(nachfrage);for(const i in timer)clearTimeout(timer[i]);timer={};if(D.open)D.close();H=[];g.replaceChildren();$('app').hidden=true;$('login').hidden=false}
-function zeigeApp(){$('login').hidden=true;$('app').hidden=false;lade()}
+function zeigeApp(){$('login').hidden=true;$('app').hidden=false;lade();horch()}
 $('lf').onsubmit=async e=>{e.preventDefault();const b=$('lf').querySelector('button');b.disabled=true;$('le').textContent='';
   try{await LHZ.anmelden($('lm').value.trim(),$('lp').value);$('lp').value='';zeigeApp()}
   catch(x){$('le').textContent=x instanceof LHZ.Abgemeldet?'E-Mail oder Passwort stimmt nicht.':'LHZ ist gerade nicht erreichbar.'}b.disabled=false};
 $('raus').onclick=()=>{if(confirm('Auf diesem Gerät abmelden?')){LHZ.abmelden();zeigeLogin()}};
 addEventListener('lhz-abgemeldet',zeigeLogin);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&LHZ.angemeldet())lade()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)LHZ.liveAus();else if(LHZ.angemeldet()){lade();horch()}});
 setInterval(()=>{if(!document.hidden&&LHZ.angemeldet())lade()},20000);
 LHZ.angemeldet()?zeigeApp():zeigeLogin();
 // Das iPhone hebt alte Seiten auf. Darum bei jedem Öffnen nachsehen, ob es eine neue Version gibt.
