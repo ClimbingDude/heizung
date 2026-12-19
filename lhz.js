@@ -30,20 +30,21 @@ const LHZ=(()=>{
   async function liste(){if(nodes)return nodes;const n={},d=await ruf('devs');
     for(const b of[...(d.devs??[]),...(d.invited_to??[])])for(const x of(await ruf(`devs/${b.dev_id}/mgr/nodes`)).nodes??[])if(x.type==='htr')n[b.dev_id+'-'+x.addr]={name:x.name||'Ohne Name',pfad:`devs/${b.dev_id}/htr/${x.addr}/`};
     return nodes=n}
-  const form=(id,n,s)=>({id,name:n.name,ok:(s.sync_status??'ok')==='ok',modus:s.mode,soll:+s.stemp,ist:+s.mtemp,heizt:!!s.active});
+  const form=(id,n,s)=>({id,name:n.name,ok:(s.sync_status??'ok')==='ok',modus:s.mode,soll:+s.stemp,ist:+s.mtemp,heizt:!!s.active,live:!!n.live});
   // Was in dieser Live-Verbindung gemeldet wurde, hat Vorrang vor einer Nachfrage
   async function status(n){if(n.live)return n.roh;const s=await ruf(n.pfad+'status');return n.live?n.roh:n.roh=s}
   async function eine(id,n){try{return form(id,n,await status(n))}
     catch(e){if(e instanceof Abgemeldet)throw e;return{id,name:n.name,ok:false}}}
   const stand=async()=>Promise.all(Object.entries(await liste()).map(([id,n])=>eine(id,n)));
   const stellen=(n,{modus,soll})=>ruf(n.pfad+'status',{...(modus&&{mode:modus}),...(soll!=null&&{stemp:soll.toFixed(1),units:'C'})});
-  // Display am Heizkörper 3 Sekunden blinken lassen. Reine Anzeige, darum stören Fehler hier nicht.
+  // Weckt kurz das Licht am Heizkörper. Der Befehl ist zum Finden gedacht (blinkt, zeigt die Nummer), darum sofort wieder aus.
+  // Reine Anzeige, Fehler stören hier nicht.
   const blinkt=new Map();
   async function blinkAus(n){clearTimeout(blinkt.get(n));if(!blinkt.delete(n))return;
     for(let i=0;i<3;i++)try{return await ruf(n.pfad+'select',{select:false},{keepalive:true})}catch(e){if(e instanceof Abgemeldet)return;await warte(1000)}}
   async function blink(n){clearTimeout(blinkt.get(n));blinkt.set(n,0);
     try{await ruf(n.pfad+'select',{select:true})}catch{}
-    if(blinkt.has(n)){clearTimeout(blinkt.get(n));blinkt.set(n,setTimeout(()=>blinkAus(n),3000))}else ruf(n.pfad+'select',{select:false},{keepalive:true}).catch(()=>{})}
+    if(blinkt.has(n)){clearTimeout(blinkt.get(n));blinkt.set(n,setTimeout(()=>blinkAus(n),0))}else ruf(n.pfad+'select',{select:false},{keepalive:true}).catch(()=>{})}
   const blinkStopp=()=>{for(const n of[...blinkt.keys()])blinkAus(n)};
   const progOk=p=>p&&Object.keys(p).sort().join()===TAGE.join()&&TAGE.every(t=>Array.isArray(p[t])&&p[t].length===p[0].length&&[24,48].includes(p[t].length)&&p[t].every(v=>v===0||v===1||v===2));
   async function programm(n){const[p,s]=await Promise.all([ruf(n.pfad+'prog'),status(n)]),prog=n.progLive??p.prog??p;if(!progOk(prog))throw new Error('Programmformat');return{name:n.name,prog:structuredClone(prog),temps:STUFEN.map(k=>+s[k])}}

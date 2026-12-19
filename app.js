@@ -18,16 +18,16 @@ function zeig(){
     for(const[w,t]of[['auto','Auto'],['manual','Manuell'],['off','Aus']]){
       const b=el('button','',t);b.dataset.f=h.id+w;b.ariaPressed=String(h.modus===w||(w==='auto'&&h.modus==='modified_auto'));b.onclick=()=>modus(h,w);m.append(b)}
     const pb=el('button','p','Wochenprogramm');pb.dataset.f=h.id+'p';pb.onclick=()=>oeffne(h);
-    k.append(s,el('div','n',h.wartet?'Wird übernommen …':h.modus==='modified_auto'?'Gilt bis zum nächsten Programmpunkt':''),m,pb);return k}));
+    k.append(s,el('div','n',h.wartet?'Wird übernommen …':gut[h.id]>Date.now()?'✓ Heizung hat bestätigt':h.modus==='modified_auto'?'Gilt bis zum nächsten Programmpunkt':''),m,pb);return k}));
   if(fk)document.querySelector(`[data-f="${CSS.escape(fk)}"]`)?.focus();
 }
 // LHZ meldet nach einer Änderung noch einige Sekunden den alten Stand.
 // Bis der neue bestätigt ist, zeigen wir den Wunsch und fragen öfter nach.
-const WARTEN=60000;let wunsch={},nachfrage=null;
+const WARTEN=60000;let wunsch={},nachfrage=null;const gut={};
 const passt=(w,h)=>(w.modus==null||h.modus===w.modus)&&(w.soll==null||h.soll===w.soll);
 function merke(h,d){const w={...d,zeige:h.modus,bis:Date.now()+WARTEN};wunsch[h.id]=w;return()=>{if(wunsch[h.id]===w)delete wunsch[h.id]}}
 function abgleich(d){const nein=[];for(const h of d){const w=wunsch[h.id];if(!w)continue;
-    if(h.ok&&passt(w,h)){delete wunsch[h.id];continue}
+    if(h.ok&&passt(w,h)){delete wunsch[h.id];if(h.live){gut[h.id]=Date.now()+4000;setTimeout(zeig,4100)}continue}
     if(Date.now()>w.bis){delete wunsch[h.id];nein.push(h.name);continue}
     if(h.ok){h.modus=w.zeige;if(w.soll!=null)h.soll=w.soll;h.wartet=true}}
   if(nein.length)msg.textContent='Nicht bestätigt: '+nein.join(', ')+'. Bitte am Heizkörper nachschauen.'}
