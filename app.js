@@ -1,0 +1,68 @@
+const g=document.getElementById('g'),msg=document.getElementById('msg'),alle=document.getElementById('alle');
+let H=[],timer={},offen=0;
+const f=x=>x.toLocaleString('de-DE',{minimumFractionDigits:1,maximumFractionDigits:1});
+const post=async(u,d={})=>{const r=await lokal(u,{method:'POST',headers:{'Content-Type':'application/json','X-Heizung':'1'},body:JSON.stringify(d)});if(!r.ok)throw 0;return r.json()};
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+function zeig(){
+  const fk=document.activeElement?.dataset?.f;
+  g.replaceChildren(...H.map(h=>{
+    const k=el('section','k'),o=el('div','o');o.append(el('h2','',h.name));k.append(o);
+    if(h.modus==null||!h.ok){k.append(el('p','i','Keine Verbindung zur Heizung'));return k}
+    if(h.heizt)o.append(el('span','h','heizt'));
+    const aus=h.modus==='off',s=el('div','s'),mi=el('button','','−'),pl=el('button','','+'),c=el('div');
+    mi.ariaLabel=h.name+' kälter';pl.ariaLabel=h.name+' wärmer';mi.dataset.f=h.id+'-';pl.dataset.f=h.id+'+';
+    mi.disabled=aus||h.soll<=5;pl.disabled=aus||h.soll>=30;
+    mi.onclick=()=>temp(h,-.5);pl.onclick=()=>temp(h,.5);
+    c.append(el('div','z',aus?'Aus':f(h.soll)+'°'),el('div','i','Jetzt '+f(h.ist)+'°'));s.append(mi,c,pl);
+    const m=el('div','m');
+    for(const[w,t]of[['auto','Auto'],['manual','Manuell'],['off','Aus']]){
+      const b=el('button','',t);b.dataset.f=h.id+w;b.ariaPressed=String(h.modus===w||(w==='auto'&&h.modus==='modified_auto'));b.onclick=()=>modus(h,w);m.append(b)}
+    const pb=el('button','p','Wochenprogramm');pb.dataset.f=h.id+'p';pb.onclick=()=>oeffne(h);
+    k.append(s,el('div','n',h.modus==='modified_auto'?'Gilt bis zum nächsten Programmpunkt':''),m,pb);return k}));
+  if(fk)document.querySelector(`[data-f="${CSS.escape(fk)}"]`)?.focus();
+}
+async function sende(u,d){offen++;try{const r=await post(u,d);msg.textContent=r.ok?'':'Nicht geklappt bei: '+r.fehler.join(', ')}
+  catch{msg.textContent='Hat nicht geklappt. Bitte nochmal versuchen.'}finally{offen--;setTimeout(lade,1500)}}
+function temp(h,d){h.soll=Math.min(30,Math.max(5,h.soll+d));if(h.modus==='auto')h.modus='modified_auto';zeig();clearTimeout(timer[h.id]);
+  timer[h.id]=setTimeout(()=>{delete timer[h.id];sende('/api/heizung/'+h.id,{soll:h.soll})},800)}
+function modus(h,w){clearTimeout(timer[h.id]);delete timer[h.id];h.modus=w;zeig();sende('/api/heizung/'+h.id,w==='manual'?{modus:w,soll:h.soll}:{modus:w})}
+alle.onclick=async()=>{for(const i in timer)clearTimeout(timer[i]);timer={};alle.disabled=true;await sende('/api/alle-auto');alle.disabled=false};
+async function lade(){if(offen||Object.keys(timer).length)return;
+  try{const r=await lokal('/api/stand');if(!r.ok)throw 0;const d=await r.json();if(offen||Object.keys(timer).length)return;H=d;zeig();if(msg.dataset.v){msg.textContent='';delete msg.dataset.v}}
+  catch{msg.textContent='Keine Verbindung zu LHZ.';msg.dataset.v=1}}
+const $=i=>document.getElementById(i),D=$('d'),ST=['Frost','Nacht','Komfort'],TG=[['1','Mo'],['2','Di'],['3','Mi'],['4','Do'],['5','Fr'],['6','Sa'],['0','So']];
+let P=null,stufe=2,malt=null,busy=false;
+const uhr=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+async function oeffne(h){msg.textContent='';try{const r=await lokal('/api/programm/'+h.id);if(!r.ok)throw 0;P={...await r.json(),id:h.id};P.alt=JSON.stringify([P.prog,P.temps])}
+  catch{msg.textContent='Das Programm konnte nicht geladen werden.';return}
+  stufe=2;$('dn').textContent='Wochenprogramm '+P.name;$('dm').textContent='';$('jetzt').textContent='Stufe antippen, dann über die Stunden wischen.';stufen();woche();D.showModal()}
+function stufen(){const a=document.activeElement?.dataset?.f;$('st').replaceChildren(...ST.map((n,i)=>{
+  const t=el('div','t c'+i+(i===stufe?' an':'')),b=el('button','',n),z=el('div'),mi=el('button','','−'),pl=el('button','','+');
+  b.dataset.f='s'+i;mi.dataset.f='s'+i+'-';pl.dataset.f='s'+i+'+';b.ariaPressed=String(i===stufe);b.onclick=()=>{stufe=i;stufen()};mi.ariaLabel=n+' kälter';pl.ariaLabel=n+' wärmer';
+  const s=d=>{P.temps[i]+=d;stufen()};mi.onclick=()=>s(-.5);pl.onclick=()=>s(.5);
+  mi.disabled=P.temps[i]-.5<(i?P.temps[i-1]:5);pl.disabled=P.temps[i]+.5>(i<2?P.temps[i+1]:30);
+  z.append(mi,el('span','',f(P.temps[i])+'°'),pl);t.append(b,z);return t}));if(a)D.querySelector(`[data-f="${a}"]`)?.focus()}
+function woche(){$('w').replaceChildren(...TG.map(([k,n])=>{const z=el('div','tag'),b=el('div','b');b.dataset.t=k;P.prog[k].forEach((v,i)=>b.append(el('i','c'+v)));z.append(el('b','',n),b);return z}))}
+function male(e){if(!malt)return;const b=malt.b,q=b.getBoundingClientRect(),a=P.prog[b.dataset.t],i=Math.min(a.length-1,Math.max(0,Math.floor((e.clientX-q.left)/q.width*a.length)));
+  const[v,z]=[Math.min(i,malt.i??i),Math.max(i,malt.i??i)];for(let j=v;j<=z;j++){a[j]=stufe;b.children[j].className='c'+stufe}malt.i=i;
+  malt.s??=i;const l=1440/a.length,x=Math.min(malt.s,i),y=Math.max(malt.s,i);$('jetzt').textContent=`${TG.find(t=>t[0]===b.dataset.t)[1]} ${uhr(x*l)} bis ${uhr((y+1)*l)}: ${ST[stufe]}`}
+$('w').onpointerdown=e=>{const b=e.target.closest('.b');if(!b||busy)return;e.preventDefault();$('w').setPointerCapture(e.pointerId);malt={b};male(e)};
+$('w').onpointermove=male;$('w').onpointerup=$('w').onpointercancel=()=>malt=null;
+const kopiere=t=>{for(const k of t)P.prog[k]=[...P.prog['1']];woche()};
+$('kw').onclick=()=>kopiere(['2','3','4','5']);$('ka').onclick=()=>kopiere(['2','3','4','5','6','0']);
+const zu=()=>{if(busy)return;if(JSON.stringify([P.prog,P.temps])!==P.alt&&!confirm('Änderungen verwerfen?'))return;D.close()};
+$('ab').onclick=zu;D.oncancel=e=>{e.preventDefault();zu()};
+$('sp').onclick=async()=>{busy=true;for(const b of D.querySelectorAll('button'))b.disabled=true;$('dm').textContent='Speichere …';let ok=false;
+  try{ok=(await post('/api/programm/'+P.id,{prog:P.prog,temps:P.temps})).ok;$('dm').textContent=ok?'':'Gesendet, aber die Heizung hat es noch nicht bestätigt. Bitte gleich nochmal öffnen und prüfen.'}
+  catch{$('dm').textContent='Hat nicht geklappt. Bitte nochmal versuchen.'}
+  busy=false;for(const b of D.querySelectorAll('button'))b.disabled=false;stufen();if(ok){D.close();msg.textContent='Programm gespeichert: '+P.name;setTimeout(()=>msg.textContent='',5000)}lade()};
+function zeigeLogin(){for(const i in timer)clearTimeout(timer[i]);timer={};if(D.open)D.close();H=[];g.replaceChildren();$('app').hidden=true;$('login').hidden=false}
+function zeigeApp(){$('login').hidden=true;$('app').hidden=false;lade()}
+$('lf').onsubmit=async e=>{e.preventDefault();const b=$('lf').querySelector('button');b.disabled=true;$('le').textContent='';
+  try{await LHZ.anmelden($('lm').value.trim(),$('lp').value);$('lp').value='';zeigeApp()}
+  catch(x){$('le').textContent=x instanceof LHZ.Abgemeldet?'E-Mail oder Passwort stimmt nicht.':'LHZ ist gerade nicht erreichbar.'}b.disabled=false};
+$('raus').onclick=()=>{if(confirm('Auf diesem Gerät abmelden?')){LHZ.abmelden();zeigeLogin()}};
+addEventListener('lhz-abgemeldet',zeigeLogin);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&LHZ.angemeldet())lade()});
+setInterval(()=>{if(!document.hidden&&LHZ.angemeldet())lade()},20000);
+LHZ.angemeldet()?zeigeApp():zeigeLogin();

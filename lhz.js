@@ -1,0 +1,56 @@
+// Spricht direkt mit dem LHZ-Server. Gespeichert wird nur der Anmeldeschlüssel auf diesem Gerät, nie das Passwort.
+const LHZ=(()=>{
+  const API='https://api-lhz.helki.com',ORT='heizung-anmeldung',STUFEN=['ice_temp','eco_temp','comf_temp'],TAGE=['0','1','2','3','4','5','6'];
+  // Öffentliche App-Kennung von LHZ, kein persönlicher Zugang
+  const APP={'x-serialid':'2','x-referer':'https://smartcontrol.lucht-lhz.de/'},BASIC='Basic NTRiY2NiZmI0MWE5YTUxMTNmMDQ4OGQwOnZkaXZkaQ==';
+  class Abgemeldet extends Error{}
+  const warte=ms=>new Promise(r=>setTimeout(r,ms)),lies=()=>{try{return JSON.parse(localStorage.getItem(ORT))}catch{return null}};
+  let nodes=null;
+  async function holen(form){
+    const r=await fetch(API+'/client/token',{method:'POST',headers:{...APP,authorization:BASIC,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(form),signal:AbortSignal.timeout(20000)});
+    if([400,401,403].includes(r.status))throw new Abgemeldet();
+    if(!r.ok)throw new Error('LHZ '+r.status);
+    const t=await r.json();if(!t.access_token||!t.refresh_token)throw new Error('LHZ Antwort');
+    localStorage.setItem(ORT,JSON.stringify({a:t.access_token,r:t.refresh_token,bis:Date.now()+t.expires_in*1000}));return t.access_token}
+  const sperre=f=>navigator.locks?navigator.locks.request(ORT,f):f();
+  let laeuft=null;
+  // Immer nur eine Erneuerung gleichzeitig, sonst macht LHZ den Schlüssel ungültig
+  const schluessel=alt=>laeuft??=sperre(async()=>{const s=lies();if(!s)throw new Abgemeldet();
+    if(s.a!==alt&&s.bis>Date.now()+60000)return s.a;return holen({grant_type:'refresh_token',refresh_token:s.r})}).finally(()=>laeuft=null);
+  function abmelden(){localStorage.removeItem(ORT);nodes=null}
+  async function ruf(pfad,daten){
+    try{let t=await schluessel();
+      for(let i=0;;i++){
+        const r=await fetch(API+'/api/v2/'+pfad,{method:daten?'POST':'GET',headers:{...APP,authorization:'Bearer '+t,'Content-Type':'application/json'},body:daten&&JSON.stringify(daten),signal:AbortSignal.timeout(20000)});
+        if(r.status===401&&!i){t=await schluessel(t);continue}
+        if(r.status===401)throw new Abgemeldet();
+        if(!r.ok)throw new Error('LHZ '+r.status);
+        const x=await r.text();try{return x?JSON.parse(x):{}}catch{return{}}}
+    }catch(e){if(e instanceof Abgemeldet){abmelden();dispatchEvent(new Event('lhz-abgemeldet'))}throw e}}
+  async function liste(){if(nodes)return nodes;const n={},d=await ruf('devs');
+    for(const b of[...(d.devs??[]),...(d.invited_to??[])])for(const x of(await ruf(`devs/${b.dev_id}/mgr/nodes`)).nodes??[])if(x.type==='htr')n[b.dev_id+'-'+x.addr]={name:x.name||'Ohne Name',pfad:`devs/${b.dev_id}/htr/${x.addr}/`};
+    return nodes=n}
+  async function eine(id,n){try{const s=await ruf(n.pfad+'status');return{id,name:n.name,ok:(s.sync_status??'ok')==='ok',modus:s.mode,soll:+s.stemp,ist:+s.mtemp,heizt:!!s.active}}
+    catch(e){if(e instanceof Abgemeldet)throw e;return{id,name:n.name,ok:false}}}
+  const stand=async()=>Promise.all(Object.entries(await liste()).map(([id,n])=>eine(id,n)));
+  const stellen=(n,{modus,soll})=>ruf(n.pfad+'status',{...(modus&&{mode:modus}),...(soll!=null&&{stemp:soll.toFixed(1),units:'C'})});
+  const progOk=p=>p&&Object.keys(p).sort().join()===TAGE.join()&&TAGE.every(t=>Array.isArray(p[t])&&p[t].length===p[0].length&&[24,48].includes(p[t].length)&&p[t].every(v=>v===0||v===1||v===2));
+  async function programm(n){const[p,s]=await Promise.all([ruf(n.pfad+'prog'),ruf(n.pfad+'status')]),prog=p.prog??p;if(!progOk(prog))throw new Error('Programmformat');return{name:n.name,prog,temps:STUFEN.map(k=>+s[k])}}
+  const gleich=(a,b)=>TAGE.every(t=>a[t].join()===b[t].join());
+  async function speichern(id,n,{prog,temps}){
+    const alt=await programm(n);if(!progOk(prog)||prog[0].length!==alt.prog[0].length)throw new Error('Programmformat');
+    if(temps.some((t,i)=>t!==alt.temps[i]&&!(t>=5&&t<=30))||temps[0]>temps[1]||temps[1]>temps[2])throw new Error('Temperatur');
+    localStorage.setItem('heizung-sicherung-'+id,JSON.stringify({zeit:new Date().toISOString(),...alt}));
+    if(temps.join()!==alt.temps.join())await ruf(n.pfad+'status',{...Object.fromEntries(STUFEN.map((k,i)=>[k,temps[i].toFixed(1)])),units:'C'});
+    if(!gleich(prog,alt.prog))await ruf(n.pfad+'prog',{prog});
+    for(let i=0;i<5;i++){const x=await programm(n);if(gleich(x.prog,prog)&&x.temps.join()===temps.join())return{ok:true};await warte(1500)}return{ok:false}}
+  async function route(u,o){const[,,was,id]=u.split('/'),d=o?.body?JSON.parse(o.body):null,l=await liste(),n=l[id];
+    if(was==='stand')return stand();
+    if(was==='alle-auto'){const e=Object.values(l),r=await Promise.allSettled(e.map(x=>stellen(x,{modus:'auto'}))),f=e.filter((_,i)=>r[i].status==='rejected').map(x=>x.name);return{ok:!f.length,fehler:f}}
+    if(!n)throw new Error('Heizung fehlt');
+    if(was==='heizung'){await stellen(n,d);return{ok:true}}
+    if(was==='programm')return d?speichern(id,n,d):programm(n);
+    throw new Error(was)}
+  return{Abgemeldet,abmelden,angemeldet:()=>!!lies(),anmelden:(u,p)=>{nodes=null;return holen({grant_type:'password',username:u,password:p})},route}
+})();
+const lokal=async(u,o)=>{const x=await LHZ.route(u,o);return{ok:true,json:async()=>x}};
