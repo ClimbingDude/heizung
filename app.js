@@ -79,3 +79,10 @@ addEventListener('lhz-abgemeldet',zeigeLogin);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&LHZ.angemeldet())lade()});
 setInterval(()=>{if(!document.hidden&&LHZ.angemeldet())lade()},20000);
 LHZ.angemeldet()?zeigeApp():zeigeLogin();
+// Das iPhone hebt alte Seiten auf. Darum bei jedem Öffnen nachsehen, ob es eine neue Version gibt.
+const VERSION=+document.querySelector('script[src^="app.js"]').src.split('v=')[1];let geprueft=0;$('ver').textContent='Version '+VERSION;
+async function neueVersion(){if(document.hidden||Date.now()-geprueft<30000||offen||D.open||Object.keys(timer).length||Object.keys(wunsch).length||$('lp').value)return;geprueft=Date.now();
+  try{const r=await fetch('./?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const v=+((await r.text()).match(/app\.js\?v=(\d+)/)?.[1]??0);
+    if(v<=VERSION||sessionStorage.getItem('heizung-v')===String(v)||offen||D.open||Object.keys(timer).length)return;
+    sessionStorage.setItem('heizung-v',v);await fetch(location.href,{cache:'reload'});location.reload()}catch{}}
+neueVersion();document.addEventListener('visibilitychange',neueVersion);setInterval(neueVersion,60000);
