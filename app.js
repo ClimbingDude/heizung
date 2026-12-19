@@ -78,7 +78,7 @@ $('lf').onsubmit=async e=>{e.preventDefault();const b=$('lf').querySelector('but
   catch(x){$('le').textContent=x instanceof LHZ.Abgemeldet?'E-Mail oder Passwort stimmt nicht.':'LHZ ist gerade nicht erreichbar.'}b.disabled=false};
 $('raus').onclick=()=>{if(confirm('Auf diesem Gerät abmelden?')){LHZ.abmelden();zeigeLogin()}};
 addEventListener('lhz-abgemeldet',zeigeLogin);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)LHZ.liveAus();else if(LHZ.angemeldet()){lade();horch()}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){LHZ.blinkStopp();LHZ.liveAus()}else if(LHZ.angemeldet()){lade();horch()}});
 setInterval(()=>{if(!document.hidden&&LHZ.angemeldet())lade()},20000);
 LHZ.angemeldet()?zeigeApp():zeigeLogin();
 // Das iPhone hebt alte Seiten auf. Darum bei jedem Öffnen nachsehen, ob es eine neue Version gibt.
