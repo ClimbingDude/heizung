@@ -37,3 +37,6 @@ body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-i
 #le{color:var(--w);font-weight:600}.voll{width:100%;background:var(--g);color:var(--gt);border:0}#raus{margin-top:24px;padding:0 20px;color:var(--l)}
 .kopf{display:flex;gap:8px}#aus{min-height:56px;padding:0 18px}
 @media(max-width:420px){header{display:block}.kopf{margin-top:14px}.kopf button{flex:1;padding:0 10px}}
+#fort{min-height:56px;padding:0 18px}#weg{margin-bottom:16px}#weg p{margin:8px 0 0}#da{background:var(--g);color:var(--gt);border:0}#weg .a button{flex:1 1 40%}
+#wd{width:min(440px,calc(100vw - 24px))}#wz{display:block;width:100%;min-width:0;font:inherit;min-height:50px;padding:0 12px;border:1px solid var(--r);border-radius:12px;background:var(--bg);color:var(--t)}#wm{color:var(--w);font-weight:600;min-height:24px;margin:8px 0}#wd .a button{flex:1 1 40%}
+@media(max-width:420px){.kopf button{font-size:16px!important;padding:0 4px!important}}

@@ -17,7 +17,7 @@ function zeig(){
     const m=el('div','m');
     for(const[w,t]of[['auto','Auto'],['manual','Manuell'],['off','Aus']]){
       const b=el('button','',t);b.dataset.f=h.id+w;b.ariaPressed=String(h.modus===w||(w==='auto'&&h.modus==='modified_auto'));b.onclick=()=>modus(h,w);m.append(b)}
-    const pb=el('button','p','Wochenprogramm');pb.dataset.f=h.id+'p';pb.onclick=()=>oeffne(h);
+    const pb=el('button','p','Wochenprogramm');pb.dataset.f=h.id+'p';pb.disabled=!!LHZ.wegStand()?.h[h.id];pb.onclick=()=>oeffne(h);
     k.append(s,el('div','n',h.wartet?'Wird übernommen …':gut[h.id]>Date.now()?'✓ Heizung hat bestätigt':h.modus==='modified_auto'?'Gilt bis zum nächsten Programmpunkt':''),m,pb);return k}));
   if(fk)document.querySelector(`[data-f="${CSS.escape(fk)}"]`)?.focus();
 }
@@ -69,22 +69,42 @@ $('sp').onclick=async()=>{busy=true;for(const b of D.querySelectorAll('button'))
   try{ok=(await post('/api/programm/'+P.id,{prog:P.prog,temps:P.temps})).ok;$('dm').textContent=ok?'':'Gesendet, aber die Heizung hat es noch nicht bestätigt. Bitte gleich nochmal öffnen und prüfen.'}
   catch{$('dm').textContent='Hat nicht geklappt. Bitte nochmal versuchen.'}
   busy=false;for(const b of D.querySelectorAll('button'))b.disabled=false;stufen();if(ok){D.close();msg.textContent='Programm gespeichert: '+P.name;setTimeout(()=>msg.textContent='',5000)}lade()};
+// Außer Haus
+const W=$('wd'),datum=t=>new Date(t).toLocaleString('de-DE',{timeZone:'UTC',weekday:'short',day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'})+' Uhr';
+function zeigWeg(){const w=LHZ.wegStand();$('weg').hidden=!w;$('fort').hidden=$('alle').hidden=$('aus').hidden=!!w;if(!w)return;
+  const z=w.zurueck&&LHZ.zeit(w.zurueck);
+  $('wt').textContent=!z?'Alles auf Nacht, bis du „Wieder da“ drückst.':w.geplant?`Zurück ${datum(z)}. Geheizt wird ab ${datum(z-LHZ.VOR)}.`
+    :LHZ.planbar(z)?`Zurück ${datum(z)}. Das Vorheizen ist noch nicht bei allen Heizungen eingestellt.`
+    :`Zurück ${datum(z)}. Bitte öffne die App ab ${datum(z-6*864e5)} einmal, dann stellt sie das Vorheizen ein. Sonst bleibt es auf Nacht.`}
+let wegLaeuft=false;
+async function wegTun(u,d,gut){if(wegLaeuft)return;wegLaeuft=true;offen++;for(const i in timer)clearTimeout(timer[i]);timer={};wunsch={};
+  const kn=['fort','da','wa'].map($);kn.forEach(b=>b.disabled=true);msg.textContent='Stelle die Heizungen um …';let t;
+  try{const r=await post(u,d);t=r.ok?gut:r.leer?'Alle Heizungen sind aus, es gibt nichts umzustellen.':'Nicht geklappt bei: '+r.fehler.join(', ')+'. Bitte nochmal versuchen.';if(r.ok)setTimeout(()=>{if(msg.textContent===gut)msg.textContent=''},6000)}
+  catch{t='Hat nicht geklappt. Bitte nochmal versuchen.'}
+  offen--;wegLaeuft=false;kn.forEach(b=>b.disabled=false);msg.textContent=t;zeigWeg();zeig();setTimeout(lade,1500)}
+const losWeg=z=>wegTun('/api/weg',{zurueck:z},'Außer Haus ist an.'),wiederDa=()=>wegTun('/api/da',{},'Willkommen zurück! Dein normales Programm läuft wieder.');
+function wegPruefen(){zeigWeg();const x=LHZ.faellig();if(x==='da')wiederDa();else if(x==='planen')losWeg(LHZ.wegStand().zurueck)}
+function frage(){const iso=t=>new Date(t).toISOString().slice(0,16),w=LHZ.wegStand();$('wm').textContent='';$('wz').min=iso(LHZ.wand());
+  $('wz').value=w?.zurueck??iso(LHZ.wand()+864e5).slice(0,11)+'18:00';W.showModal()}
+$('fort').onclick=$('wa').onclick=frage;$('da').onclick=wiederDa;$('wx').onclick=()=>W.close();
+$('wo').onclick=()=>{W.close();losWeg(null)};
+$('wl').onclick=()=>{const z=$('wz').value.slice(0,16);if(!z||LHZ.zeit(z)<LHZ.wand()+LHZ.VOR+36e5){$('wm').textContent='Bitte eine Zeit wählen, die mindestens 3 Stunden entfernt ist.';return}W.close();losWeg(z)};
 function frisch(h){const i=H.findIndex(x=>x.id===h.id);if(i<0||offen||timer[h.id])return;abgleich([h]);H[i]=h;zeig();plane()}
 const horch=()=>LHZ.live(frisch,lade);
-function zeigeLogin(){wunsch={};clearTimeout(nachfrage);for(const i in timer)clearTimeout(timer[i]);timer={};if(D.open)D.close();H=[];g.replaceChildren();$('app').hidden=true;$('login').hidden=false}
-function zeigeApp(){$('login').hidden=true;$('app').hidden=false;lade();horch()}
+function zeigeLogin(){wunsch={};clearTimeout(nachfrage);for(const i in timer)clearTimeout(timer[i]);timer={};if(D.open)D.close();if(W.open)W.close();H=[];g.replaceChildren();$('app').hidden=true;$('login').hidden=false}
+function zeigeApp(){$('login').hidden=true;$('app').hidden=false;lade();horch();wegPruefen()}
 $('lf').onsubmit=async e=>{e.preventDefault();const b=$('lf').querySelector('button');b.disabled=true;$('le').textContent='';
   try{await LHZ.anmelden($('lm').value.trim(),$('lp').value);$('lp').value='';zeigeApp()}
   catch(x){$('le').textContent=x instanceof LHZ.Abgemeldet?'E-Mail oder Passwort stimmt nicht.':'LHZ ist gerade nicht erreichbar.'}b.disabled=false};
 $('raus').onclick=()=>{if(confirm('Auf diesem Gerät abmelden?')){LHZ.abmelden();zeigeLogin()}};
 addEventListener('lhz-abgemeldet',zeigeLogin);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)LHZ.liveAus();else if(LHZ.angemeldet()){lade();horch()}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)LHZ.liveAus();else if(LHZ.angemeldet()){lade();horch();wegPruefen()}});
 setInterval(()=>{if(!document.hidden&&LHZ.angemeldet())lade()},20000);
 LHZ.angemeldet()?zeigeApp():zeigeLogin();
 // Das iPhone hebt alte Seiten auf. Darum bei jedem Öffnen nachsehen, ob es eine neue Version gibt.
 const VERSION=+document.querySelector('script[src^="app.js"]').src.split('v=')[1];let geprueft=0;$('ver').textContent='Version '+VERSION;
-async function neueVersion(){if(document.hidden||Date.now()-geprueft<30000||offen||D.open||Object.keys(timer).length||Object.keys(wunsch).length||$('lp').value)return;geprueft=Date.now();
+async function neueVersion(){if(document.hidden||Date.now()-geprueft<30000||offen||D.open||W.open||Object.keys(timer).length||Object.keys(wunsch).length||$('lp').value)return;geprueft=Date.now();
   try{const r=await fetch('./?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const v=+((await r.text()).match(/app\.js\?v=(\d+)/)?.[1]??0);
-    if(v<=VERSION||sessionStorage.getItem('heizung-v')===String(v)||offen||D.open||Object.keys(timer).length)return;
+    if(v<=VERSION||sessionStorage.getItem('heizung-v')===String(v)||offen||D.open||W.open||Object.keys(timer).length)return;
     sessionStorage.setItem('heizung-v',v);await fetch(location.href,{cache:'reload'});location.reload()}catch{}}
 neueVersion();document.addEventListener('visibilitychange',neueVersion);setInterval(neueVersion,60000);

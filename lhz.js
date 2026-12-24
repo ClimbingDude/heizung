@@ -47,6 +47,30 @@ const LHZ=(()=>{
     if(temps.join()!==alt.temps.join())await ruf(n.pfad+'status',{...Object.fromEntries(STUFEN.map((k,i)=>[k,temps[i].toFixed(1)])),units:'C'});
     if(!gleich(prog,alt.prog))await ruf(n.pfad+'prog',{prog});
     for(let i=0;i<10;i++){const x=await programm(n);if(gleich(x.prog,prog)&&x.temps.join()===temps.join())return{ok:true};await warte(1500)}return{ok:false}}
+  // Außer Haus: Die Rückkehr steht als vorübergehendes Wochenprogramm in der Heizung, damit sie ohne Handy vorheizt.
+  // Das normale Programm liegt so lange auf diesem Gerät. Gerechnet wird in deutscher Uhrzeit, auch wenn das Handy woanders ist.
+  const WEG='heizung-weg',STD=3600000,TAG=24*STD,VOR=2*STD,NACH=2*STD;
+  const wand=()=>Date.parse(new Date().toLocaleString('sv-SE',{timeZone:'Europe/Berlin'}).replace(' ','T')+'Z'),zeit=s=>Date.parse(s+':00Z');
+  const wegStand=()=>{try{return JSON.parse(localStorage.getItem(WEG))}catch{return null}},wegMerken=w=>localStorage.setItem(WEG,JSON.stringify(w));
+  const planbar=z=>z+NACH<=wand()+7*TAG-STD;
+  function reise(orig,jetzt,zurueck){const n=orig[0].length,l=TAG/n,start=Math.floor(jetzt/l)*l,p=structuredClone(orig);
+    for(let k=0;k<7*n;k++){const t=start+k*l,d=new Date(t).getUTCDay(),i=(t%TAG)/l;p[d][i]=t+l<=zurueck-VOR?1:t<zurueck+NACH?2:orig[d][i]}return p}
+  async function setzen(id,n,prog){const{temps}=await programm(n);if(!(await speichern(id,n,{prog,temps})).ok)throw new Error('Nicht bestätigt')}
+  async function jede(ids,l,tu){const r=await Promise.allSettled(ids.map(id=>tu(id,l[id])));return ids.filter((_,i)=>r[i].status==='rejected')}
+  async function weggehen(zurueck){const l=await liste();let w=wegStand();
+    if(!w){w={h:{}};await Promise.all(Object.entries(l).map(async([id,n])=>{const[s,p]=await Promise.all([status(n),programm(n)]);
+      if(s.mode!=='off')w.h[id]={modus:s.mode==='manual'?'manual':'auto',soll:+s.stemp,prog:p.prog}}))}
+    const ids=Object.keys(w.h).filter(id=>l[id]);if(!ids.length)return{ok:false,leer:true};
+    const z=zurueck&&zeit(zurueck),plan=!!z&&planbar(z);w.zurueck=zurueck||null;w.geplant=false;wegMerken(w);
+    const f=await jede(ids,l,async(id,n)=>{if(plan){await setzen(id,n,reise(w.h[id].prog,wand(),z));await stellen(n,{modus:'auto'})}
+      else await stellen(n,{modus:'manual',soll:(await programm(n)).temps[1]})});
+    w.geplant=plan&&!f.length;wegMerken(w);return{ok:!f.length,fehler:f.map(id=>l[id].name)}}
+  async function wiederDa(){const w=wegStand();if(!w)return{ok:true};const l=await liste(),ids=Object.keys(w.h).filter(id=>l[id]);
+    const f=await jede(ids,l,async(id,n)=>{const h=w.h[id];await setzen(id,n,h.prog);await stellen(n,h.modus==='manual'?{modus:'manual',soll:h.soll}:{modus:'auto'})});
+    if(f.length){for(const id of ids)if(!f.includes(id))delete w.h[id];wegMerken(w)}else localStorage.removeItem(WEG);
+    return{ok:!f.length,fehler:f.map(id=>l[id].name)}}
+  // Beim Öffnen: nach der Rückkehr aufräumen, bei langen Reisen das Vorheizen nachtragen
+  function faellig(){const w=wegStand();if(!w?.zurueck)return null;const z=zeit(w.zurueck);return wand()>=z+NACH?'da':!w.geplant&&wand()<z-VOR&&planbar(z)?'planen':null}
   // Live-Verbindung wie in der LHZ-App. Ohne sie liefert der Server nur alte Werte.
   let ws=null,lauf=0,pause=1000;
   function liveAus(){lauf++;for(const n of Object.values(nodes??{})){n.live=false;n.progLive=null}ws?.close();ws=null}
@@ -68,10 +92,12 @@ const LHZ=(()=>{
   async function route(u,o){const[,,was,id]=u.split('/'),d=o?.body?JSON.parse(o.body):null,l=await liste(),n=l[id];
     if(was==='stand')return stand();
     if(was==='alle'){if(!['auto','off'].includes(d?.modus))throw new Error('Modus');const e=Object.values(l),r=await Promise.allSettled(e.map(x=>stellen(x,{modus:d.modus}))),f=e.filter((_,i)=>r[i].status==='rejected').map(x=>x.name);return{ok:!f.length,fehler:f}}
+    if(was==='weg')return weggehen(d?.zurueck);
+    if(was==='da')return wiederDa();
     if(!n)throw new Error('Heizung fehlt');
     if(was==='heizung'){await stellen(n,d);return{ok:true}}
     if(was==='programm')return d?speichern(id,n,d):programm(n);
     throw new Error(was)}
-  return{Abgemeldet,abmelden,live,liveAus,angemeldet:()=>!!lies(),anmelden:(u,p)=>{nodes=null;return holen({grant_type:'password',username:u,password:p})},route}
+  return{wand,zeit,reise,planbar,wegStand,faellig,VOR,Abgemeldet,abmelden,live,liveAus,angemeldet:()=>!!lies(),anmelden:(u,p)=>{nodes=null;return holen({grant_type:'password',username:u,password:p})},route}
 })();
 const lokal=async(u,o)=>{const x=await LHZ.route(u,o);return{ok:true,json:async()=>x}};
