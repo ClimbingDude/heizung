@@ -6,7 +6,7 @@ const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=nu
 function zeig(){
   const fk=document.activeElement?.dataset?.f;
   g.replaceChildren(...H.map(h=>{
-    const k=el('section','k'),o=el('div','o');o.append(el('h2','',h.name));k.append(o);
+    const k=el('section','k zi'),o=el('div','o');o.append(el('h2','',h.name));k.append(raum(h.name),o);
     if(h.modus==null||!h.ok){k.append(el('p','i','Keine Verbindung zur Heizung'));return k}
     if(h.heizt)o.append(el('span','h','heizt'));
     const aus=h.modus==='off',s=el('div','s'),mi=el('button','','−'),pl=el('button','','+'),c=el('div');
